@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- connect-src 'none': the browser itself blocks this page from sending your ledger anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>PaidTwice: find the invoices you paid twice</title>
+<meta name="description" content="Drop in your payments list and see which invoices were paid twice. Runs entirely in your browser. Your ledger is never uploaded.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='10' y='8' width='18' height='21' fill='%23ffb3c4'/%3E%3Crect x='4' y='3' width='18' height='21' fill='%23fff' stroke='%231b2a6b' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="#top">PaidTwice</a>
+  <nav>
+    <a href="#how">How it decides</a>
+    <a href="#price">Price</a>
+    <button type="button" class="link" id="open-licence">Enter licence key</button>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero" id="start">
+    <div class="pitch">
+      <h1>Find the invoices you paid twice.</h1>
+      <p class="lead">Drop in a year of payments. PaidTwice learns what normal looks like in your ledger, then shows you the payments that went out twice and drafts the email asking for the money back.</p>
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept=".csv,.tsv,.txt,.xlsx">
+        <span class="drop-title">Choose your payments list</span>
+        <span>or drop it here. CSV or Excel, from any accounting software.</span>
+      </label>
+      <p class="message" id="message" role="alert" hidden></p>
+      <p><button type="button" class="link" id="sample">Try it with a sample ledger</button></p>
+      <p class="fine">Your file stays on this computer. Turn off your wifi and it still works.</p>
+    </div>
+    <figure class="exhibit">
+      <div class="slips" id="hero-slips"></div>
+      <figcaption>An exact-match check sees two different bills here. PaidTwice sees one bill, paid twice.</figcaption>
+    </figure>
+  </section>
+
+  <section class="setup" id="setup" hidden>
+    <h2 tabindex="-1" id="setup-title">Match your columns</h2>
+    <p id="setup-note"></p>
+    <form id="columns"></form>
+  </section>
+
+  <section class="results" id="results" hidden></section>
+
+  <div id="about">
+    <section class="how" id="how">
+      <h2>How it decides</h2>
+      <p class="lead">Most software only warns you when the vendor, invoice number and amount all match exactly. People do not make mistakes that neatly.</p>
+      <dl>
+        <div><dt>It reads past the typing</dt><dd>INV-00451 and 451 are the same invoice. So are 4471 and 4471-R. But 10451 and 10452 are two real bills in a row, and it knows that too.</dd></div>
+        <div><dt>It learns your rhythm</dt><dd>Rent that repeats every month is not a mistake. Rent that goes out twice in one week probably is.</dd></div>
+        <div><dt>It shows its reasons</dt><dd>Every finding lists the clues for and against, and how much each one counted. You make the call, and your answers sharpen the next scan.</dd></div>
+      </dl>
+      <p>In our own tests on 30 invented ledgers with known mistakes hidden inside, it found 95% of double payments, against 28% for an exact match, and 99% of what it flagged was right. Real ledgers are messier, so check each finding before you ask for money back.</p>
+    </section>
+
+    <section class="price" id="price">
+      <h2>Price</h2>
+      <p class="lead">Recovery auditors usually keep 20 to 30% of what they find. This is a flat yearly price, and the scan is free, so you know what it is worth before you pay.</p>
+      <table>
+        <thead><tr><td></td><th scope="col">Free</th><th scope="col">Company</th><th scope="col">Accounting firm</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Full scan and total found</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+          <tr><th scope="row">Findings you can open</th><td>Top 3</td><td>All</td><td>All</td></tr>
+          <tr><th scope="row">Report download</th><td>No</td><td>Yes</td><td>Yes</td></tr>
+          <tr><th scope="row">Ledgers covered</th><td>Any</td><td>Your own company</td><td>All your clients</td></tr>
+          <tr><th scope="row">Per year</th><td>$0</td><td id="buy-company"></td><td id="buy-firm"></td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</main>
+
+<dialog id="licence" aria-labelledby="licence-title">
+  <form method="dialog">
+    <h2 id="licence-title">Enter licence key</h2>
+    <label for="key">Paste the key from your receipt</label>
+    <textarea id="key" rows="4" spellcheck="false" autocomplete="off"></textarea>
+    <p class="message" id="key-message" role="alert" hidden></p>
+    <div class="actions"><button type="button" class="main" id="key-save">Unlock</button><button>Close</button></div>
+  </form>
+</dialog>
+
+<script src="config.js"></script>
+<script src="public-key.js"></script>
+<script src="engine.js"></script>
+<script src="sheet.js"></script>
+<script src="sample.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,135 @@
+/* Carbon-copy pad: white slip = first payment, pink slip = the copy. Pink means "second payment" and nothing else. */
+:root {
+  --ink: #1b2a6b;
+  --quiet: #4c588a;
+  --paper: #fff;
+  --desk: #dfe7f1;
+  --rule: #a9b7d3;
+  --copy: #ffc4d1;
+  --canary: #ffe14d;
+  --form: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", sans-serif;
+  --text: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--desk); color: var(--ink); font: 1.0625rem/1.55 var(--text); }
+h1, h2, h3, .brand, .total { font-family: var(--form); font-weight: 600; line-height: 1.05; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2.6rem, 6.2vw, 4.75rem); letter-spacing: -0.015em; }
+h2 { font-size: clamp(1.8rem, 3.4vw, 2.5rem); }
+h3 { font-size: 1.3rem; }
+p { margin: 0; max-width: 66ch; }
+.lead { font-size: 1.2rem; }
+.fine { color: var(--quiet); font-size: .95rem; }
+a, .link { color: inherit; text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; }
+a:hover, .link:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+
+button, .button { font: 600 1rem/1.2 var(--text); color: var(--ink); background: var(--paper); border: 1.5px solid var(--ink); border-radius: 4px; padding: .65rem 1rem; cursor: pointer; display: inline-block; text-decoration: none; }
+button:hover, .button:hover { background: var(--desk); }
+button.main, .button.main { background: var(--canary); }
+button.main:hover, .button.main:hover { background: #ffd500; }
+button.link { background: none; border: 0; padding: 0; font-weight: 400; font-size: inherit; text-decoration: underline; }
+button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+
+.bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .5rem 2rem; padding: 1.25rem clamp(1rem, 5vw, 4.5rem); }
+.brand { font-size: 1.5rem; text-decoration: none; text-shadow: 3px 3px 0 var(--copy); }
+.bar nav { display: flex; flex-wrap: wrap; gap: .4rem 1.5rem; }
+main > section, #about > section { padding: clamp(2rem, 5vw, 4.5rem) clamp(1rem, 5vw, 4.5rem); }
+
+.hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: clamp(2rem, 6vw, 6rem); align-items: center; }
+.pitch { display: grid; gap: 1.25rem; justify-items: start; }
+.drop { display: grid; gap: .15rem; width: 100%; padding: 1.4rem 1.5rem; background: var(--canary); border: 1.5px solid var(--ink); border-radius: 4px; cursor: pointer; }
+.drop:hover, .drop.over { background: #ffd500; }
+.drop:focus-within { outline: 3px solid var(--ink); outline-offset: 3px; }
+.drop input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.drop-title { font: 600 1.5rem/1.2 var(--form); }
+.message { background: var(--paper); border-left: 5px solid var(--ink); padding: .7rem 1rem; }
+.exhibit { margin: 0; display: grid; gap: 1.5rem; }
+.exhibit figcaption { color: var(--quiet); max-width: 46ch; }
+
+/* The slips */
+.slips { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1rem; }
+.slip { position: relative; background: var(--paper); padding: 1.1rem 1.2rem 1.2rem; display: grid; gap: .6rem; align-content: start; min-width: 0; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 7px), 97.5% 100%, 95% calc(100% - 7px), 92.5% 100%, 90% calc(100% - 7px), 87.5% 100%, 85% calc(100% - 7px), 82.5% 100%, 80% calc(100% - 7px), 77.5% 100%, 75% calc(100% - 7px), 72.5% 100%, 70% calc(100% - 7px), 67.5% 100%, 65% calc(100% - 7px), 62.5% 100%, 60% calc(100% - 7px), 57.5% 100%, 55% calc(100% - 7px), 52.5% 100%, 50% calc(100% - 7px), 47.5% 100%, 45% calc(100% - 7px), 42.5% 100%, 40% calc(100% - 7px), 37.5% 100%, 35% calc(100% - 7px), 32.5% 100%, 30% calc(100% - 7px), 27.5% 100%, 25% calc(100% - 7px), 22.5% 100%, 20% calc(100% - 7px), 17.5% 100%, 15% calc(100% - 7px), 12.5% 100%, 10% calc(100% - 7px), 7.5% 100%, 5% calc(100% - 7px), 2.5% 100%, 0 calc(100% - 7px)); padding-bottom: 1.8rem; }
+.slip.copy { background: var(--copy); }
+.slip-vendor { font: 600 1.2rem/1.2 var(--form); overflow-wrap: anywhere; padding-right: 5.5rem; min-height: 2.4em; }
+.slip dl { margin: 0; display: grid; }
+.slip dl div { display: flex; justify-content: space-between; gap: 1rem; border-top: 1px solid color-mix(in srgb, var(--ink) 25%, transparent); padding: .3rem 0; }
+.slip dt { color: var(--quiet); }
+.slip.copy dt { color: #3d4775; }
+.slip dd { margin: 0; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.slip .money { font: 600 1.35rem/1.3 var(--form); }
+.slip mark { background: none; color: inherit; text-decoration: underline wavy 1.5px; text-underline-offset: .25em; }
+.stamp { position: absolute; top: 1rem; right: 1rem; font: 700 1rem/1 var(--form); border: 2px solid; border-radius: 3px; padding: .3rem .45rem; transform: rotate(-7deg); opacity: .8; }
+#hero-slips { display: block; padding: 0 0 3rem 0; }
+#hero-slips .slip { width: min(82%, 25rem); }
+#hero-slips .slip.copy { margin: -5.5rem 0 0 auto; animation: peel 1s cubic-bezier(.2, .8, .2, 1) .25s backwards; }
+@keyframes peel { from { transform: translate(-22%, -9rem); } }
+
+/* Results */
+.results { display: grid; gap: 2.5rem; }
+.verdict { display: grid; gap: .9rem; }
+.verdict h2 { font-size: clamp(2.2rem, 5.4vw, 4rem); }
+.group { display: grid; gap: .9rem; }
+.cases { display: grid; gap: 1px; background: var(--rule); border-block: 1px solid var(--rule); }
+.case { background: var(--desk); }
+.case summary, .locked { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.3fr) 7rem 9.5rem; gap: 1rem; align-items: baseline; padding: .85rem .5rem; }
+.case summary { cursor: pointer; list-style: none; }
+.case summary::-webkit-details-marker { display: none; }
+.case summary:hover { background: #d2ddec; }
+.case[open] { background: #edf2f8; }
+.case .who { font-weight: 600; overflow-wrap: anywhere; }
+.case summary .who::before { content: "+"; display: inline-block; width: 1.2em; font-family: var(--form); }
+.case[open] summary .who::before { content: "\2212"; }
+.clue { color: var(--quiet); }
+.sum { font: 600 1.25rem/1.2 var(--form); text-align: right; font-variant-numeric: tabular-nums; }
+.sure { font-variant-numeric: tabular-nums; }
+.open { display: grid; gap: 1.75rem; padding: .75rem .5rem 2rem; }
+.open .slips { max-width: 54rem; }
+.clues { width: 100%; max-width: 54rem; border-collapse: collapse; }
+.clues caption { text-align: left; font: 600 1.2rem/1.3 var(--form); padding-bottom: .5rem; }
+.clues td, .clues th { text-align: left; font-weight: 400; padding: .3rem 1rem .3rem 0; vertical-align: middle; }
+.track { display: block; width: 100%; height: .8rem; position: relative; background: linear-gradient(var(--ink), var(--ink)) 50% 0 / 1.5px 100% no-repeat; }
+.track i { position: absolute; top: .1rem; bottom: .1rem; background: var(--ink); }
+.track .for { left: 50%; }
+.track .against { right: 50%; background: none; border: 1.5px solid var(--ink); }
+.clues .meter { width: 34%; }
+.alerts { margin: 0; padding: 0; list-style: none; display: grid; gap: 1rem; }
+.alerts li { max-width: 75ch; }
+.upsell { background: var(--paper); padding: 1.5rem; display: grid; gap: 1rem; justify-items: start; }
+
+.setup, .results details.columns { display: grid; gap: 1rem; }
+.columns summary { cursor: pointer; text-decoration: underline; text-underline-offset: .2em; }
+#columns, .columns form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1rem; align-items: end; max-width: 60rem; }
+form label { display: grid; gap: .3rem; font-weight: 600; }
+select, input[type="text"], textarea { font: 400 1rem/1.4 var(--text); color: var(--ink); background: var(--paper); border: 1.5px solid var(--ink); border-radius: 4px; padding: .55rem .6rem; width: 100%; }
+
+/* Explanation and price */
+.how { background: var(--paper); display: grid; gap: 1.75rem; }
+.how dl { margin: 0; display: grid; gap: 0; max-width: 60rem; }
+.how dl div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: .25rem 2rem; padding: 1.1rem 0; border-top: 1px solid var(--rule); }
+.how dt { font: 600 1.35rem/1.2 var(--form); }
+.how dd { margin: 0; max-width: 60ch; }
+.price { display: grid; gap: 1.75rem; }
+.price table { border-collapse: collapse; width: 100%; max-width: 60rem; }
+.price th, .price td { text-align: left; padding: .8rem .75rem .8rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.price thead th { font: 600 1.35rem/1.2 var(--form); }
+.price tbody th { font-weight: 400; }
+.price .cost { display: block; font: 600 1.6rem/1.2 var(--form); margin-bottom: .5rem; }
+
+dialog { border: 1.5px solid var(--ink); border-radius: 4px; color: var(--ink); background: var(--desk); padding: 1.75rem; width: min(32rem, calc(100vw - 2rem)); }
+dialog::backdrop { background: rgb(27 42 107 / .45); }
+dialog form { display: grid; gap: 1rem; }
+
+@media (max-width: 800px) {
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  .case summary, .locked { grid-template-columns: minmax(0, 1fr) auto; gap: .2rem 1rem; }
+  .case .clue { grid-row: 2; } .case .sure { grid-row: 2; text-align: right; }
+  .how dl div { grid-template-columns: minmax(0, 1fr); }
+  .clues .odds { display: none; }
+  .price th, .price td { font-size: .95rem; padding-right: .5rem; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; scroll-behavior: auto !important; } }
+@media print { .bar, .actions, .columns, .upsell, #about { display: none; } body { background: #fff; } }
