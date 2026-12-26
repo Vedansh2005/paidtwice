@@ -54,7 +54,7 @@ main > section, #about > section { padding: clamp(2rem, 5vw, 4.5rem) clamp(1rem,
 .slips { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1rem; }
 .slip { position: relative; background: var(--paper); padding: 1.1rem 1.2rem 1.2rem; display: grid; gap: .6rem; align-content: start; min-width: 0; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 7px), 97.5% 100%, 95% calc(100% - 7px), 92.5% 100%, 90% calc(100% - 7px), 87.5% 100%, 85% calc(100% - 7px), 82.5% 100%, 80% calc(100% - 7px), 77.5% 100%, 75% calc(100% - 7px), 72.5% 100%, 70% calc(100% - 7px), 67.5% 100%, 65% calc(100% - 7px), 62.5% 100%, 60% calc(100% - 7px), 57.5% 100%, 55% calc(100% - 7px), 52.5% 100%, 50% calc(100% - 7px), 47.5% 100%, 45% calc(100% - 7px), 42.5% 100%, 40% calc(100% - 7px), 37.5% 100%, 35% calc(100% - 7px), 32.5% 100%, 30% calc(100% - 7px), 27.5% 100%, 25% calc(100% - 7px), 22.5% 100%, 20% calc(100% - 7px), 17.5% 100%, 15% calc(100% - 7px), 12.5% 100%, 10% calc(100% - 7px), 7.5% 100%, 5% calc(100% - 7px), 2.5% 100%, 0 calc(100% - 7px)); padding-bottom: 1.8rem; }
 .slip.copy { background: var(--copy); }
-.slip-vendor { font: 600 1.2rem/1.2 var(--form); overflow-wrap: anywhere; padding-right: 5.5rem; min-height: 2.4em; }
+.slip-vendor { font: 600 1.2rem/1.2 var(--form); overflow-wrap: anywhere; padding-right: 7rem; min-height: 2.4em; }
 .slip dl { margin: 0; display: grid; }
 .slip dl div { display: flex; justify-content: space-between; gap: 1rem; border-top: 1px solid color-mix(in srgb, var(--ink) 25%, transparent); padding: .3rem 0; }
 .slip dt { color: var(--quiet); }
@@ -106,6 +106,16 @@ main > section, #about > section { padding: clamp(2rem, 5vw, 4.5rem) clamp(1rem,
 form label { display: grid; gap: .3rem; font-weight: 600; }
 select, input[type="text"], textarea { font: 400 1rem/1.4 var(--text); color: var(--ink); background: var(--paper); border: 1.5px solid var(--ink); border-radius: 4px; padding: .55rem .6rem; width: 100%; }
 
+.before { background: var(--paper); border-left: .6rem solid var(--copy); padding: 1.5rem; display: grid; gap: .8rem; justify-items: start; }
+.pick { position: relative; }
+.pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.pick:focus-within { outline: 3px solid var(--ink); outline-offset: 3px; }
+.notice { margin: 0 clamp(1rem, 5vw, 4.5rem); max-width: none; }
+.causes { border-collapse: collapse; width: 100%; max-width: 72rem; }
+.causes th, .causes td { text-align: left; font-weight: 400; padding: .6rem 1.25rem .6rem 0; border-bottom: 1px solid var(--rule); vertical-align: baseline; }
+.causes thead th, .causes tbody th { font-weight: 600; }
+.causes .sum, .causes thead th:nth-child(3) { text-align: right; }
+
 /* Explanation and price */
 .how { background: var(--paper); display: grid; gap: 1.75rem; }
 .how dl { margin: 0; display: grid; gap: 0; max-width: 60rem; }
@@ -129,7 +139,12 @@ dialog form { display: grid; gap: 1rem; }
   .case .clue { grid-row: 2; } .case .sure { grid-row: 2; text-align: right; }
   .how dl div { grid-template-columns: minmax(0, 1fr); }
   .clues .odds { display: none; }
+  .causes thead { display: none; }
+  .causes tr { display: grid; grid-template-columns: 1fr auto auto; gap: 0 1rem; border-bottom: 1px solid var(--rule); padding: .6rem 0; }
+  .causes th, .causes td { border: 0; padding: 0; }
+  .causes td:last-child { grid-column: 1 / -1; }
+  .causes td:nth-child(2)::before { content: "\d7"; }
   .price th, .price td { font-size: .95rem; padding-right: .5rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; scroll-behavior: auto !important; } }
-@media print { .bar, .actions, .columns, .upsell, #about { display: none; } body { background: #fff; } }
+@media print { .bar, .actions, .columns, .upsell, .before, #about { display: none; } body { background: #fff; } }

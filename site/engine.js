@@ -139,7 +139,8 @@
   }
 
   // Rows that cannot be read (totals, blank dates) are counted, never silently dropped.
-  function toPayments(rows, headerRow, map, order) {
+  // `today` is given for a payment run, where a missing date means "about to go out".
+  function toPayments(rows, headerRow, map, order, today) {
     const body = rows.slice(headerRow + 1);
     const col = c => body.map(r => String(r[c] ?? ''));
     const comma = usesDecimalComma(col(map.amount));
@@ -149,7 +150,7 @@
     body.forEach((r, i) => {
       if (r.every(v => String(v).trim() === '')) return;
       const cents = parseAmount(r[map.amount], comma);
-      const day = parseDate(r[map.date], order || guess.order);
+      const day = parseDate(r[map.date], order || guess.order) ?? today ?? null;
       const vendor = String(r[map.vendor] ?? '').trim();
       if (!cents || day === null || !vendor) { skipped++; return; }
       const text = role => (map[role] === undefined ? '' : String(r[map[role]] ?? '').trim());
@@ -158,6 +159,28 @@
     // Bank exports show money going out as negative; payments should be the positive side.
     if (payments.filter(p => p.cents < 0).length > payments.length / 2) payments.forEach(p => { p.cents = -p.cents; });
     return { payments, skipped, ambiguousDates: guess.ambiguous && !order, order: order || guess.order };
+  }
+
+  // Puts several exports together. Each file is { name, key, planned, payments }.
+  // Exports overlap, so a payment with the same vendor, number, amount and date in two files is one payment
+  // seen twice. A planned payment is never dropped: matching a past one is exactly what we look for.
+  function merge(files) {
+    const seen = new Map(), payments = [];
+    let repeated = 0;
+    for (const f of files) {
+      const mine = new Map(), days = f.payments.map(p => p.day);
+      const span = [days.reduce((a, b) => Math.min(a, b), Infinity), days.reduce((a, b) => Math.max(a, b), -Infinity)];
+      for (const p of f.payments) {
+        if (!f.planned) {
+          const k = JSON.stringify([normVendor(p.vendor), normInvoice(p.invoice), p.cents, p.day]), n = (mine.get(k) || 0) + 1;
+          mine.set(k, n);
+          if (n <= (seen.get(k) || 0)) { repeated++; continue; }
+        }
+        payments.push({ ...p, file: f.name, key: f.key + ':' + p.row, planned: !!f.planned, span });
+      }
+      mine.forEach((n, k) => seen.set(k, Math.max(n, seen.get(k) || 0)));
+    }
+    return { payments, repeated };
   }
 
   // ---------- comparing things ----------
@@ -306,7 +329,7 @@
   const median = xs => xs.slice().sort((a, b) => a - b)[xs.length >> 1];
 
   function scan(payments, labels = []) {
-    const pays = payments.filter(p => p.cents > 0).sort((a, b) => a.day - b.day || a.row - b.row);
+    const pays = payments.filter(p => p.cents > 0).sort((a, b) => a.day - b.day || !!a.planned - !!b.planned || a.row - b.row);
     const credits = payments.filter(p => p.cents < 0);
 
     const ids = new Map(), names = [];
@@ -326,7 +349,8 @@
 
     // Without invoice numbers nobody can be sure, so such files get a more sensitive scan whose finds are
     // offered for a second look instead of being counted.
-    const blind = inv.filter(Boolean).length < pays.length / 2;
+    const judged = pays.some(p => p.planned) ? inv.filter((_, i) => pays[i].planned) : inv;
+    const blind = judged.filter(Boolean).length < judged.length / 2;
 
     // Compare only pairs that share something; comparing everything with everything would never finish.
     const pairs = new Map();
@@ -402,12 +426,15 @@
     const spent = new Set();
     const found = [...cases.values()].map(({ best, rows }) => {
       const members = [...rows].sort((a, b) => a - b);
-      const excess = members.reduce((s, r) => s + pays[r].cents, 0) - Math.max(...members.map(r => pays[r].cents));
+      const sum = rows => rows.reduce((s, r) => s + pays[r].cents, 0);
+      // Planned payments of a bill that is already paid can all be held; otherwise one payment was right.
+      const planned = members.filter(r => pays[r].planned);
+      const excess = planned.length && planned.length < members.length ? sum(planned) : sum(members) - Math.max(...members.map(r => pays[r].cents));
       // A credit of the same size from the same vendor means the money already came back.
       const credit = credits.findIndex((c, k) => !spent.has(k) && -c.cents === excess && c.day >= pays[members[0]].day && members.some(r => vid[r] === creditVid[k]));
       if (credit >= 0) spent.add(credit);
       return {
-        id: members.map(r => pays[r].row).join('-'), payments: members.map(r => pays[r]), p: best.p, levels: best.levels, excess,
+        id: members.map(r => pays[r].key ?? pays[r].row).join('-'), payments: members.map(r => pays[r]), p: best.p, levels: best.levels, excess,
         recovered: credit >= 0 ? credits[credit] : null,
         evidence: NAMES.flatMap((f, k) => (best.levels[k] < 0 ? [] : [{
           label: FEATURES[f].levels[best.levels[k]],
@@ -416,13 +443,49 @@
       };
     }).sort((a, b) => b.excess * b.p - a.excess * a.p);
 
+    found.forEach(c => { c.cause = causeOf(c); });
     return { cases: found, alerts: alerts(pays, vid, bank, near), compared: list.length, spend: pays.reduce((s, p) => s + p.cents, 0), payments: pays.length, vendors: new Set(vid).size };
+  }
+
+  const CAUSES = {
+    files: ['Paid through two systems', 'Pick one system for each vendor, and check the other before paying.'],
+    names: ['Vendor listed under two names', 'Merge the two vendor records so the next bill lands in one place.'],
+    number: ['Invoice number typed differently', 'Enter invoice numbers exactly as printed, with nothing added.'],
+    amount: ['Amount typed wrongly, then paid again', 'Correct a wrong payment instead of entering a new one.'],
+    blank: ['Entered without an invoice number', 'Make the invoice number a required field.'],
+    same: ['Same invoice entered again', 'Turn on the duplicate invoice warning in your accounting software.'],
+  };
+  function causeOf({ payments }) {
+    const differs = read => new Set(payments.map(read)).size > 1;
+    // Two files covering the same months are two systems; January to June and July to December are not.
+    const sameMonths = (a, b) => Math.min(a[1], b[1]) - Math.max(a[0], b[0]) >= Math.min(a[1] - a[0], b[1] - b[0]) / 2;
+    const paid = payments.filter(p => p.span && !p.planned);
+    if (paid.some(p => p.file !== paid[0].file && sameMonths(p.span, paid[0].span))) return 'files';
+    if (differs(p => p.vendor.toLowerCase().replace(/\s+/g, ' '))) return 'names';
+    if (payments.some(p => !p.invoice)) return 'blank';
+    if (differs(p => p.invoice)) return 'number';
+    return differs(p => p.cents) ? 'amount' : 'same';
+  }
+
+  // Past answers, whether from this browser or a learning file someone sent, are only used if well formed.
+  function cleanLabels(list) {
+    return (Array.isArray(list) ? list : []).filter(l => l && typeof l.dup === 'boolean' && Array.isArray(l.levels) && l.levels.length === NAMES.length
+      && l.levels.every((v, k) => Number.isInteger(v) && v >= -1 && v < FEATURES[NAMES[k]].m.length)).slice(0, 5000).map(l => ({ levels: l.levels, dup: l.dup }));
   }
 
   // Plain rules for payments that are odd without being duplicates.
   function alerts(pays, vid, bank, near) {
     const out = [];
-    groupBy(pays, (_, i) => vid[i]).forEach(rows => {
+    const byVendor = groupBy(pays, (_, i) => vid[i]);
+    byVendor.forEach((rows, v) => {
+      // A new name one letter away from a vendor you already pay, with other bank details, is a classic fraud.
+      const first = rows.find(r => bank[r]);
+      if (first !== undefined) for (const [w, level] of near[v]) {
+        const known = (byVendor.get(w) || []).filter(r => r < rows[0] && bank[r]);
+        if (level !== 1 || known.length < 3 || known.some(r => bank[r] === bank[first])) continue;
+        out.push({ kind: 'Imitates a vendor you already pay', payment: pays[first], why: `The name is almost the same as ${pays[known[0]].vendor}, but the bank account is different. Call the vendor on a number you already had before paying.` });
+        break;
+      }
       const amounts = groupBy(rows, r => pays[r].cents);
       amounts.forEach((hits, cents) => {
         if (hits.length < 3) return;
@@ -444,5 +507,5 @@
     return out.sort((a, b) => b.payment.cents - a.payment.cents);
   }
 
-  root.PaidTwice = { parseCSV, parseAmount, usesDecimalComma, parseDate, dateOrder, findHeader, guessColumns, toPayments, normVendor, normInvoice, invoiceLevel, scan, ROLES };
+  root.PaidTwice = { parseCSV, parseAmount, usesDecimalComma, parseDate, dateOrder, findHeader, guessColumns, toPayments, merge, cleanLabels, CAUSES, normVendor, normInvoice, invoiceLevel, scan, ROLES };
 })(globalThis);

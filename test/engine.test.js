@@ -109,6 +109,64 @@ test('without invoice numbers, matches are offered for checking but never counte
   assert.ok(cases.every(c => c.p < 0.5 || c.evidence.some(e => e.label === 'Breaks the usual payment rhythm')));
 });
 
+test('a payment run is checked against the past: paid bills held, new ones let through', () => {
+  let right = 0, wrong = 0, missed = 0, warned = 0;
+  for (let seed = 700; seed < 730; seed++) {
+    const { table, run, runTruth } = globalThis.sampleLedger(seed);
+    const { payments } = P.merge([{ name: 'past', key: 'a', payments: load(table).payments }, { name: 'run', key: 'b', planned: true, payments: load(run).payments }]);
+    const { cases, alerts } = P.scan(payments);
+    const held = new Set(cases.filter(c => c.p >= 0.5).flatMap(c => c.payments).filter(p => p.planned).map(p => p.row));
+    held.forEach(r => (runTruth.includes(r) ? right++ : wrong++));
+    runTruth.forEach(r => { if (!held.has(r)) missed++; });
+    const kinds = alerts.filter(a => a.payment.planned).map(a => a.kind);
+    if (kinds.includes('Bank details changed') && kinds.includes('Imitates a vendor you already pay')) warned++;
+  }
+  console.log('payment runs: held right', right, 'held wrong', wrong, 'missed', missed, 'both warnings', warned);
+  assert.ok(right >= 85 && wrong <= 3 && warned >= 28);
+});
+
+test('a planned bill holds its full amount, needs no date, and an identical row is not mistaken for an overlap', () => {
+  const past = [{ row: 2, vendor: 'Kestrel Ltd', cents: 48172, day: 100, invoice: '7781', bank: '' }];
+  const { payments } = P.merge([{ name: 'past', key: 'a', payments: past }, { name: 'run', key: 'b', planned: true, payments: [{ ...past[0] }] }]);
+  const [c] = P.scan(payments).cases;
+  assert.equal(c.excess, 48172);
+  assert.equal(c.id, 'a:2-b:2');
+  const run = [['Vendor', 'Invoice no', 'Amount'], ['Kestrel Ltd', '7781', '481.72']];
+  assert.equal(P.toPayments(run, 0, P.guessColumns(run, 0), '', 110).payments[0].day, 110);
+  assert.equal(P.toPayments(run, 0, P.guessColumns(run, 0)).payments.length, 0);
+});
+
+test('overlapping exports count each payment once and give the same answer as one file', () => {
+  const { payments } = load(globalThis.sampleLedger(9).table);
+  const merged = P.merge([{ name: 'a', key: 'a', payments: payments.slice(0, 700) }, { name: 'b', key: 'b', payments: payments.slice(300) }]);
+  assert.equal(merged.payments.length, payments.length);
+  assert.equal(merged.repeated, 400);
+  const totals = r => [r.cases.length, r.cases.reduce((n, c) => n + c.excess, 0)];
+  assert.deepEqual(totals(P.scan(merged.payments)), totals(P.scan(payments)));
+});
+
+test('each cause is named', () => {
+  const p = (row, over) => ({ row, vendor: 'Kestrel Ltd', cents: 48172, day: 100 + row, invoice: '77810', bank: '', ...over });
+  const cause = over => P.scan([p(2), p(3, over)]).cases[0].cause;
+  assert.equal(cause({}), 'same');
+  assert.equal(cause({ vendor: 'KESTREL' }), 'names');
+  assert.equal(cause({ invoice: '77810-R' }), 'number');
+  assert.equal(cause({ cents: 84172 }), 'amount');
+  const across = (second, planned) => P.scan(P.merge([
+    { name: 'card', key: 'a', payments: [p(2), p(50, { invoice: 'X1', cents: 900 })] },
+    { name: 'bank', key: 'b', planned, payments: second },
+  ]).payments).cases[0].cause;
+  assert.equal(across([p(3), p(60, { invoice: 'X2', cents: 700 })]), 'files');
+  assert.equal(across([p(55), p(90, { invoice: 'X2', cents: 700 })]), 'same');
+  assert.equal(across([p(3)], true), 'same');
+});
+
+test('a learning file with junk in it is cleaned, not trusted', () => {
+  const good = { levels: [0, 1, 0, 2, 0, 0, -1], dup: true };
+  assert.deepEqual(P.cleanLabels([good, null, 5, { levels: [9, 0, 0, 0, 0, 0, 0], dup: true }, { levels: [0], dup: true }, { ...good, dup: 'yes' }, { ...good, extra: 1 }]), [good, good]);
+  assert.deepEqual(P.cleanLabels('x'), []);
+});
+
 test('verdicts teach the model', () => {
   const { payments } = load(globalThis.sampleLedger(3).table);
   const before = P.scan(payments).cases;

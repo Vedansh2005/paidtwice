@@ -21,18 +21,18 @@
 </header>
 
 <main id="top">
+  <p class="message notice" id="message" role="alert" hidden></p>
   <section class="hero" id="start">
     <div class="pitch">
       <h1>Find the invoices you paid twice.</h1>
-      <p class="lead">Drop in a year of payments. PaidTwice learns what normal looks like in your ledger, then shows you the payments that went out twice and drafts the email asking for the money back.</p>
+      <p class="lead">Drop in a year of payments. PaidTwice learns what normal looks like in your ledger, shows you what went out twice, and checks your next payment run before the money leaves.</p>
       <label class="drop" id="drop">
-        <input type="file" id="file" accept=".csv,.tsv,.txt,.xlsx">
-        <span class="drop-title">Choose your payments list</span>
-        <span>or drop it here. CSV or Excel, from any accounting software.</span>
+        <input type="file" id="file" accept=".csv,.tsv,.txt,.xlsx" multiple>
+        <span class="drop-title">Choose your past payments</span>
+        <span>or drop them here. CSV or Excel, one file or several.</span>
       </label>
-      <p class="message" id="message" role="alert" hidden></p>
       <p><button type="button" class="link" id="sample">Try it with a sample ledger</button></p>
-      <p class="fine">Your file stays on this computer. Turn off your wifi and it still works.</p>
+      <p class="fine">Your files stay on this computer. Turn off your wifi and it still works.</p>
     </div>
     <figure class="exhibit">
       <div class="slips" id="hero-slips"></div>
@@ -56,6 +56,8 @@
         <div><dt>It reads past the typing</dt><dd>INV-00451 and 451 are the same invoice. So are 4471 and 4471-R. But 10451 and 10452 are two real bills in a row, and it knows that too.</dd></div>
         <div><dt>It learns your rhythm</dt><dd>Rent that repeats every month is not a mistake. Rent that goes out twice in one week probably is.</dd></div>
         <div><dt>It shows its reasons</dt><dd>Every finding lists the clues for and against, and how much each one counted. You make the call, and your answers sharpen the next scan.</dd></div>
+        <div><dt>It checks bills before you pay</dt><dd>Add your next payment run and it tells you which bills are already paid, whose bank details have changed, and which new vendor has a name suspiciously close to an old one.</dd></div>
+        <div><dt>It looks across systems</dt><dd>A bill paid once by card and once by bank transfer looks fine in both places. Load both exports and it shows up.</dd></div>
       </dl>
       <p>In our own tests on 30 invented ledgers with known mistakes hidden inside, it found 95% of double payments, against 28% for an exact match, and 99% of what it flagged was right. Real ledgers are messier, so check each finding before you ask for money back.</p>
     </section>
@@ -68,6 +70,7 @@
         <tbody>
           <tr><th scope="row">Full scan and total found</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
           <tr><th scope="row">Findings you can open</th><td>Top 3</td><td>All</td><td>All</td></tr>
+          <tr><th scope="row">Payment run check</th><td>Top 3</td><td>All</td><td>All</td></tr>
           <tr><th scope="row">Report download</th><td>No</td><td>Yes</td><td>Yes</td></tr>
           <tr><th scope="row">Ledgers covered</th><td>Any</td><td>Your own company</td><td>All your clients</td></tr>
           <tr><th scope="row">Per year</th><td>$0</td><td id="buy-company"></td><td id="buy-firm"></td></tr>

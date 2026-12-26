@@ -72,7 +72,22 @@
     const at = new Map(rows.map((r, i) => [r, i + 2]));
     const iso = d => new Date(d * 864e5).toISOString().slice(0, 10);
     const table = [['Payment date', 'Supplier', 'Invoice no', 'Amount', 'Bank account no'], ...rows.map(r => [iso(r.day), r.vendor, r.invoice, r.amount.toFixed(2), r.bank])];
-    return { table, truth: truth.map(t => ({ kind: t.kind, rows: [at.get(t.original), at.get(t.copy)] })) };
+
+    // Next week's payment run: mostly new bills, three already paid, one new bank account and one impostor
+    const due = iso(START + 356), recent = everyday.filter(([, r]) => r.day > START + 300 && r.amount > 100 && !used.has(r));
+    const settled = [0, 1, 2].map(i => recent[Math.floor((i + rnd()) * recent.length / 3)]);
+    const run = [];
+    const plan = (vendor, invoice, amount, bank) => run.push([due, vendor, invoice, amount.toFixed(2), bank]);
+    for (let i = 0; i < 16; i++) { const v = pick(vendors.slice(1)); plan(v.name, number(v), v.typical * (0.3 + rnd() * 1.9), v.bank); }
+    const regular = vendors.slice(1).filter(v => everyday.filter(([w]) => w === v).length > 6);
+    const moved = pick(regular), copied = pick(regular.filter(v => v !== moved && v.name.length > 18));
+    plan(moved.name, number(moved), 2480, 'GB31BANK70707070');
+    plan(copied.name.replace(/([aeiou])(?=[a-z]+ )/, '$1$1'), 'INV-9001', 6150, 'GB52BANK60606060');
+    const runTruth = settled.map(([v, r], i) => {
+      plan(i === 1 ? v.name.replace(/ (Ltd|LLP|Co)$/, '').toUpperCase() : v.name, i === 2 ? r.invoice + '-R' : r.invoice, r.amount, v.bank);
+      return run.length + 1;
+    });
+    return { table, run: [table[0], ...run], runTruth, truth: truth.map(t => ({ kind: t.kind, rows: [at.get(t.original), at.get(t.copy)] })) };
   }
 
   root.sampleLedger = sample;
