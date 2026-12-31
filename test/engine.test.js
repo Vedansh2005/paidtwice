@@ -61,7 +61,7 @@ test('reads .xlsx, keeping blank rows so row numbers match Excel', async () => {
   const zip = Buffer.concat([...parts, ...central, end]);
   const table = await globalThis.readTable(zip.buffer.slice(zip.byteOffset, zip.byteOffset + zip.length));
   const { payments } = load(table);
-  assert.deepEqual(payments, [{ row: 4, vendor: 'Smith & Sons', cents: 1250, day: 20516, invoice: '', bank: '' }]);
+  assert.deepEqual(payments, [{ row: 4, vendor: 'Smith & Sons', cents: 1250, day: 20516, invoice: '', bank: '', currency: '' }]);
 });
 
 test('consecutive invoice numbers are not typos, but swaps and suffixes are', () => {
@@ -159,6 +159,44 @@ test('each cause is named', () => {
   assert.equal(across([p(3), p(60, { invoice: 'X2', cents: 700 })]), 'files');
   assert.equal(across([p(55), p(90, { invoice: 'X2', cents: 700 })]), 'same');
   assert.equal(across([p(3)], true), 'same');
+});
+
+test('cancelled payments, bank statements and currencies are read for what they are', () => {
+  const likely = table => { const r = load(table); return { ...r, found: P.scan(r.payments).cases.filter(c => c.p >= 0.5) }; };
+  const head = ['Date', 'Payee', 'Invoice', 'Amount'], other = ['2026-01-09', 'Marlow Co', 'A-9120', '90.10'];
+  const reissued = first => [[...head, 'Status'], ['2026-01-05', 'Kestrel Ltd', 'INV-7781', '481.72', first], ['2026-01-07', 'Kestrel Ltd', 'INV-7781', '481.72', 'Cleared'], [...other, 'Cleared']];
+  for (const word of ['Voided', 'CANCELLED', 'Payment failed', 'Reversed']) assert.deepEqual([likely(reissued(word)).cancelled, likely(reissued(word)).found.length], [1, 0], word);
+  for (const word of ['Cleared', 'Not cancelled', 'Paid']) assert.equal(likely(reissued(word)).found.length, 1, word);
+  const inCurrency = (a, b) => [[...head, 'Currency'], ['2026-01-05', 'Kestrel Ltd', 'INV-7781', '481.72', a], ['2026-01-07', 'Kestrel Ltd', 'INV-7781', '481.72', b], [...other, 'USD']];
+  assert.equal(likely(inCurrency('USD', 'EUR')).found.length, 0);
+  assert.equal(likely(inCurrency('EUR', 'eur')).found[0].payments[0].currency, 'EUR');
+
+  const bank = [['Date', 'Narration', 'Chq./Ref.No.', 'Value Dt', 'Withdrawal Amt.', 'Deposit Amt.', 'Closing Balance'],
+    ['05/01/26', 'KESTREL LOGISTICS', '778123', '05/01/26', '481.72', '', '9000.00'], ['17/01/26', 'KESTREL LOGISTICS', '778123', '17/01/26', '481.72', '', '8518.28'],
+    ['25/01/26', 'KESTREL LOGISTICS', '990001', '25/01/26', '0.00', '481.72', '9000.00'], ['26/01/26', 'CUSTOMER A', '990002', '26/01/26', '', '4000.00', '13000.00'], ['27/01/26', 'CUSTOMER B', '990003', '27/01/26', '', '5000.00', '18000.00']];
+  const r = likely(bank);
+  assert.deepEqual(r.payments.map(p => p.cents), [48172, 48172, -48172, -400000, -500000]);
+  assert.ok(r.found[0].recovered);
+});
+
+test('a bill paid through two systems on the same day is a double payment, not an overlap', () => {
+  const { payments } = load(globalThis.sampleLedger(9).table);
+  const bank = payments.filter((_, i) => i % 2), card = payments.filter((_, i) => i % 2 === 0);
+  const twice = bank.filter(p => p.invoice && p.cents > 10000).slice(50, 53).map((p, i) => ({ ...p, row: 5000 + i }));
+  const { payments: all, repeated } = P.merge([{ name: 'bank', key: 'a', payments: bank }, { name: 'card', key: 'b', payments: [...card, ...twice] }]);
+  assert.equal(repeated, 0);
+  const found = P.scan(all).cases.filter(c => c.p >= 0.5 && c.payments.some(p => p.row >= 5000));
+  assert.deepEqual(found.map(c => c.cause), ['files', 'files', 'files']);
+});
+
+test('a bill paid again more than a year later is found, but yearly numbering is not mistaken for it', () => {
+  const { payments } = load(globalThis.sampleLedger(12).table);
+  const old = payments.filter(p => p.invoice && p.cents > 10000 && p.day < 20300).slice(20, 30);
+  const again = old.map((p, i) => ({ ...p, row: 5000 + i, day: p.day + 430 + i * 20 }));
+  const yearly = [0, 1].flatMap(y => [1, 2, 3].map(n => ({ row: 6000 + y * 10 + n, vendor: 'Harbour Audit LLP', cents: 81230 + n, day: 20100 + y * 420 + n * 5, invoice: '0' + n, bank: '' })));
+  const cases = P.scan([...payments, ...again, ...yearly]).cases.filter(c => c.p >= 0.5);
+  assert.ok(cases.filter(c => c.payments.some(p => p.row >= 5000 && p.row < 6000)).length >= 9);
+  assert.equal(cases.filter(c => c.payments.some(p => p.row >= 6000)).length, 0);
 });
 
 test('a learning file with junk in it is cleaned, not trusted', () => {

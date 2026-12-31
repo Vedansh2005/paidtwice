@@ -16,6 +16,7 @@ Finds invoices a company paid twice, shows why it thinks so, and drafts the emai
 - **Checks a payment run before it goes out.** Load past payments, add the next run, and it lists which bills to hold.
 - **Warns about likely fraud:** changed bank details, and a new vendor whose name imitates one you already pay.
 - **Looks across systems.** Load card, bank and bill payment exports together to catch a bill paid through two of them. Payments that appear in two overlapping exports are counted once.
+- **Reads real exports:** CSV and Excel, bank statements with separate money in and money out, several currencies (never added together), title rows, and cancelled or failed payments, which are left out.
 - **Shows how it happened** and what would stop each cause, and tracks which refunds have come back.
 - **Shares experience, not data.** A learning file carries what the model learned from your answers to another computer. It holds only patterns, never names, amounts or dates.
 
@@ -42,8 +43,10 @@ On 30 invented payment runs (630 payments, 90 of them already paid) it held all 
 
 Known limits:
 
-- Payments more than 400 days apart are not compared.
-- A bill paid through two systems on the same day under the same number looks like one payment exported twice, so it is counted once.
+- Payments more than 400 days apart are only compared when the vendor and full invoice number are the same.
+- When two files overlap, rows found in both are counted once if at least half of the overlapping dates' payments repeat. Below that, they are treated as bills paid through two systems.
+- Amounts are never converted between currencies, so a bill paid once in dollars and once in euros is missed.
+- Cancelled payments are recognised from a status column with English words such as void, cancelled, failed or reversed.
 - A bill paid in two equal instalments under one invoice number looks the same as a double payment. Three or more monthly ones are recognised.
 - Without an invoice number column, matches are listed for checking and not counted. In tests that surfaced 77% of double payments, and about 6 in 10 of the matches listed were right.
 - The licence check runs in the browser, so a skilled person could bypass it.

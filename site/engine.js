@@ -90,14 +90,18 @@
   // ---------- working out which column is which ----------
 
   const HEADERS = {
-    vendor: [[/vendor|supplier|payee|beneficiary|creditor/, 6], [/party|merchant|contact|paid to/, 5], [/name/, 4], [/particulars|description/, 2]],
+    vendor: [[/vendor|supplier|payee|beneficiary|creditor/, 6], [/party|merchant|contact|paid to/, 5], [/name/, 4], [/particulars|description|narration/, 2]],
     invoice: [[/invoice|\binv\b|bill\s*(no|num|#|ref)/, 6], [/\bref/, 5], [/voucher|\bvch\b|document|\bdoc\b|\bnum\b|number/, 3]],
-    amount: [[/amount|\bamt\b/, 6], [/paid|total|gross|value/, 5], [/debit|net|payment/, 4]],
+    amount: [[/amount|\bamt\b/, 6], [/paid|total|gross|value|withdrawal/, 5], [/debit|net|payment/, 4]],
     date: [[/(payment|paid|clear).*date|date.*paid/, 7], [/due/, 2], [/date/, 6], [/posted|paid on|\bday\b/, 4]],
+    credit: [[/credit|deposit/, 6]],
+    currency: [[/currency|\bccy\b|\bcurr\b/, 6]],
+    status: [[/status/, 6]],
     bank: [[/iban|bank\s*(a\/?c|acc)|ifsc|sort\s*code|routing/, 7], [/(account|acct|a\/c)\s*(no|num|#)/, 6]],
   };
   // "Invoice date" is a date and "Vendor invoice no" is an invoice number, whatever word comes first.
-  const NOT = { vendor: /invoice|bill|\b(no|id)\b|number|code|account|bank|iban/, invoice: /date|amount|total|value|account|bank|iban|type/, amount: /date|\bref|\b(no|id)\b|number|method|type/ };
+  const NOT = { vendor: /invoice|bill|\b(no|id)\b|number|code|account|bank|iban/, invoice: /date|amount|total|value|account|bank|iban|type/, amount: /date|\bref|\b(no|id)\b|number|method|type|credit|deposit|balance|status/,
+    credit: /limit|terms|note|card|\b(no|id)\b|number|balance|date/, currency: /amount|rate/ };
   const ROLES = Object.keys(HEADERS);
   const headerScore = (role, h) => (NOT[role]?.test(h) ? 0 : (HEADERS[role].find(([re]) => re.test(h)) || [0, 0])[1]);
 
@@ -123,6 +127,9 @@
       amount: c => share(c, v => parseAmount(v, false) !== null && !/^\d{4}-\d|\d\/\d/.test(v)),
       date: c => share(c, v => parseDate(v, 'dmy') !== null || parseDate(v, 'mdy') !== null),
       bank: c => share(c, v => /\d{3}/.test(v)),
+      credit: c => share(c, v => parseAmount(v, false) !== null),
+      currency: c => share(c, v => /^[a-z]{3}$|^\p{Sc}$/iu.test(v)),
+      status: c => share(c, v => /\p{L}{2}/u.test(v)),
     };
     const options = [];
     rows[headerRow].forEach((h, c) => ROLES.forEach(role => {
@@ -138,47 +145,60 @@
     return map;
   }
 
+  const CANCELLED = /^(?!not |non)(.*\b)?(void|cancel|revers|reject|declin|fail|bounce|stopped)/i;
+
   // Rows that cannot be read (totals, blank dates) are counted, never silently dropped.
   // `today` is given for a payment run, where a missing date means "about to go out".
   function toPayments(rows, headerRow, map, order, today) {
     const body = rows.slice(headerRow + 1);
     const col = c => body.map(r => String(r[c] ?? ''));
-    const comma = usesDecimalComma(col(map.amount));
+    const comma = usesDecimalComma([...col(map.amount), ...(map.credit === undefined ? [] : col(map.credit))]);
     const guess = dateOrder(col(map.date));
     const payments = [];
-    let skipped = 0;
+    let skipped = 0, cancelled = 0;
     body.forEach((r, i) => {
       if (r.every(v => String(v).trim() === '')) return;
-      const cents = parseAmount(r[map.amount], comma);
+      const text = role => (map[role] === undefined ? '' : String(r[map[role]] ?? '').trim());
+      // Money that never left cannot have been paid twice.
+      if (CANCELLED.test(text('status'))) { cancelled++; return; }
+      const cents = parseAmount(r[map.amount], comma) || -Math.abs(parseAmount(text('credit'), comma));
       const day = parseDate(r[map.date], order || guess.order) ?? today ?? null;
       const vendor = String(r[map.vendor] ?? '').trim();
       if (!cents || day === null || !vendor) { skipped++; return; }
-      const text = role => (map[role] === undefined ? '' : String(r[map[role]] ?? '').trim());
-      payments.push({ row: headerRow + 2 + i, vendor, cents, day, invoice: text('invoice'), bank: text('bank') });
+      payments.push({ row: headerRow + 2 + i, vendor, cents, day, invoice: text('invoice'), bank: text('bank'), currency: text('currency').toUpperCase() });
     });
     // Bank exports show money going out as negative; payments should be the positive side.
-    if (payments.filter(p => p.cents < 0).length > payments.length / 2) payments.forEach(p => { p.cents = -p.cents; });
-    return { payments, skipped, ambiguousDates: guess.ambiguous && !order, order: order || guess.order };
+    if (map.credit === undefined && payments.filter(p => p.cents < 0).length > payments.length / 2) payments.forEach(p => { p.cents = -p.cents; });
+    return { payments, skipped, cancelled, ambiguousDates: guess.ambiguous && !order, order: order || guess.order };
   }
 
   // Puts several exports together. Each file is { name, key, planned, payments }.
-  // Exports overlap, so a payment with the same vendor, number, amount and date in two files is one payment
-  // seen twice. A planned payment is never dropped: matching a past one is exactly what we look for.
+  // The same row in two files is either one payment exported twice or one bill paid through two systems.
+  // The dates both files cover tell them apart: overlapping exports repeat most rows there, two systems few.
+  // A planned payment is never dropped: matching a past one is exactly what we look for.
   function merge(files) {
-    const seen = new Map(), payments = [];
+    const earlier = [], payments = [];
     let repeated = 0;
+    const within = (list, from, to) => list.filter(p => p.day >= from && p.day <= to).length;
     for (const f of files) {
-      const mine = new Map(), days = f.payments.map(p => p.day);
-      const span = [days.reduce((a, b) => Math.min(a, b), Infinity), days.reduce((a, b) => Math.max(a, b), -Infinity)];
-      for (const p of f.payments) {
-        if (!f.planned) {
-          const k = JSON.stringify([normVendor(p.vendor), normInvoice(p.invoice), p.cents, p.day]), n = (mine.get(k) || 0) + 1;
-          mine.set(k, n);
-          if (n <= (seen.get(k) || 0)) { repeated++; continue; }
-        }
+      const rows = f.payments.map(p => JSON.stringify([normVendor(p.vendor), normInvoice(p.invoice), p.cents, p.currency || '', p.day]));
+      const counts = new Map();
+      rows.forEach(k => counts.set(k, (counts.get(k) || 0) + 1));
+      const span = f.payments.reduce(([a, b], p) => [Math.min(a, p.day), Math.max(b, p.day)], [Infinity, -Infinity]);
+      const copies = f.planned ? [] : earlier.filter(g => {
+        const from = Math.max(span[0], g.span[0]), to = Math.min(span[1], g.span[1]);
+        let same = 0;
+        counts.forEach((n, k) => { same += Math.min(n, g.counts.get(k) || 0); });
+        return same > 0 && same >= Math.min(within(f.payments, from, to), within(g.payments, from, to)) / 2;
+      });
+      const met = new Map();
+      f.payments.forEach((p, i) => {
+        const k = rows[i], n = (met.get(k) || 0) + 1;
+        met.set(k, n);
+        if (copies.some(g => n <= (g.counts.get(k) || 0))) { repeated++; return; }
         payments.push({ ...p, file: f.name, key: f.key + ':' + p.row, planned: !!f.planned, span });
-      }
-      mine.forEach((n, k) => seen.set(k, Math.max(n, seen.get(k) || 0)));
+      });
+      if (!f.planned) earlier.push({ payments: f.payments, counts, span });
     }
     return { payments, repeated };
   }
@@ -367,8 +387,10 @@
       if (pairs.has(key)) return;
       const a = pays[i], b = pays[j], gap = b.day - a.day;
       const amount = amountLevel(a.cents, b.cents);
-      if (gap > MAX_GAP || amount === -2) return;
+      if (amount === -2 || (a.currency && b.currency && a.currency !== b.currency)) return;
       const number = invoiceLevel(inv[i], inv[j]);
+      // Old payments only count under the same full invoice number; short ones like "12" restart every year.
+      if (gap > MAX_GAP && !(number === 0 && inv[i].length >= 4 && vid[i] === vid[j])) return;
       // A mistyped amount only counts under the same invoice number, and lines entered together are one split bill.
       if (amount !== 0 && (number !== 0 || gap === 0)) return;
       // Rhythm explains repeats of an amount, never repeats of an invoice number.
@@ -431,7 +453,7 @@
       const planned = members.filter(r => pays[r].planned);
       const excess = planned.length && planned.length < members.length ? sum(planned) : sum(members) - Math.max(...members.map(r => pays[r].cents));
       // A credit of the same size from the same vendor means the money already came back.
-      const credit = credits.findIndex((c, k) => !spent.has(k) && -c.cents === excess && c.day >= pays[members[0]].day && members.some(r => vid[r] === creditVid[k]));
+      const credit = credits.findIndex((c, k) => !spent.has(k) && -c.cents === excess && c.currency === pays[members[0]].currency && c.day >= pays[members[0]].day && members.some(r => vid[r] === creditVid[k]));
       if (credit >= 0) spent.add(credit);
       return {
         id: members.map(r => pays[r].key ?? pays[r].row).join('-'), payments: members.map(r => pays[r]), p: best.p, levels: best.levels, excess,

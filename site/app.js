@@ -21,7 +21,10 @@
   const isSample = () => state.sources.some(s => s.key.startsWith('sample'));
   const checking = () => state.sources.some(s => s.planned);
   const today = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5);
-  const money = cents => state.symbol + (cents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money = (cents, currency) => {
+    const n = (cents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return currency ? `${n}\u00a0${currency}` : state.symbol + n;
+  };
   const date = day => new Date(day * 864e5).toLocaleDateString(undefined, { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
   const count = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
@@ -110,7 +113,8 @@
   }
   const needed = s => (s.planned ? ['vendor', 'amount'] : ['vendor', 'amount', 'date']);
 
-  const ROLE_NAMES = { vendor: 'Vendor name', amount: 'Amount paid', date: 'Payment date', invoice: 'Invoice number (optional)', bank: 'Vendor bank account (optional)' };
+  const ROLE_NAMES = { vendor: 'Vendor name', amount: 'Amount paid', date: 'Payment date', invoice: 'Invoice number (optional)', bank: 'Vendor bank account (optional)',
+    credit: 'Money received (optional)', currency: 'Currency (optional)', status: 'Payment status (optional)' };
 
   function columnFields(s) {
     const rows = s.table.slice(s.header, s.header + 30);
@@ -187,7 +191,7 @@
         h('div', {}, h('dt', {}, 'Invoice'), h('dd', {}, differs('invoice', p.invoice || 'none given'))),
         h('div', {}, h('dt', {}, p.planned ? 'Due to go out' : 'Paid on'), h('dd', {}, date(p.day))),
         p.row && h('div', {}, h('dt', {}, 'Found in'), h('dd', {}, where(p))),
-        h('div', {}, h('dt', {}, 'Amount'), h('dd', { class: 'money' }, differs('cents', money(p.cents))))));
+        h('div', {}, h('dt', {}, 'Amount'), h('dd', { class: 'money' }, differs('cents', money(p.cents, p.currency))))));
   }
   const where = p => (state.sources.length > 1 ? `${p.file}, row ${p.row}` : `row ${p.row}`);
   const slips = c => c.payments.map((p, i) => slip(p, i, i ? c.payments[0] : null));
@@ -209,18 +213,20 @@
 
   const isPlanned = c => c.payments.some(p => p.planned);
   const cause = c => P.CAUSES[c.cause][0];
+  const owedOn = c => money(c.excess, c.payments[0].currency);
   const strongest = c => c.evidence.reduce((a, b) => (b.bits > a.bits ? b : a)).label;
   const percent = p => (p > 0.99 ? 'over 99' : Math.round(p * 100)) + '% likely';
 
-  function letter(c) {
-    const nums = [...new Set(c.payments.map(p => p.invoice).filter(Boolean))];
-    return `Subject: Duplicate payment${nums.length ? ', invoice ' + nums[0] : ''}\n\nHello,\n\nOur records show that we paid the same bill more than once:\n\n${c.payments.map(p => `  ${date(p.day)}   ${money(p.cents)}   ${p.invoice ? 'invoice ' + p.invoice : 'no invoice number'}`).join('\n')}\n\nCould you check your side and either refund ${money(c.excess)} or confirm it as a credit on our account? If these were separate bills, please send copies of both so we can correct our records.\n\nThank you`;
+  function letter(cases) {
+    const lines = c => c.payments.map(p => `  ${date(p.day)}   ${money(p.cents, p.currency)}   ${p.invoice ? 'invoice ' + p.invoice : 'no invoice number'}`).join('\n');
+    const number = cases[0].payments.find(p => p.invoice)?.invoice, many = cases.length > 1;
+    return `Subject: ${many ? `${cases.length} duplicate payments` : `Duplicate payment${number ? ', invoice ' + number : ''}`}\n\nHello,\n\nOur records show that we paid ${many ? 'these bills' : 'the same bill'} more than once:\n\n${cases.map(c => lines(c) + (many ? `\n  Overpaid: ${owedOn(c)}` : '')).join('\n\n')}\n\nCould you check your side and either refund ${sums(cases)} or confirm it as a credit on our account? If any of these were separate bills, please send copies so we can correct our records.\n\nThank you`;
   }
 
-  async function copyLetter(e, c) {
-    const button = e.currentTarget;
-    try { await navigator.clipboard.writeText(letter(c)); button.textContent = 'Copied'; }
-    catch { button.after(h('textarea', { rows: 12, readonly: true, 'aria-label': 'Refund email' }, letter(c))); button.remove(); }
+  async function copyLetter(e, cases) {
+    const button = e.currentTarget, text = letter(cases);
+    try { await navigator.clipboard.writeText(text); button.textContent = 'Copied'; }
+    catch { button.after(h('textarea', { rows: 12, readonly: true, 'aria-label': 'Refund email' }, text)); button.remove(); }
   }
 
   function decide(c, change) {
@@ -242,26 +248,28 @@
   }
 
   function caseView(c) {
-    const a = answers[c.id] || {}, planned = isPlanned(c);
+    const a = answers[c.id] || {}, planned = isPlanned(c), vendor = P.normVendor(c.payments[0].vendor);
+    const others = state.claims.filter(x => P.normVendor(x.payments[0].vendor) === vendor);
     const choice = (label, on, change) => h('button', { type: 'button', 'aria-pressed': String(on), onclick: () => decide(c, change) }, label);
     return h('details', { class: 'case', 'data-id': c.id },
-      h('summary', {}, h('span', { class: 'who' }, c.payments[0].vendor), h('span', { class: 'clue' }, cause(c)), h('span', { class: 'sum' }, money(c.excess)), h('span', { class: 'sure' }, percent(c.p))),
+      h('summary', {}, h('span', { class: 'who' }, c.payments[0].vendor), h('span', { class: 'clue' }, cause(c)), h('span', { class: 'sum' }, owedOn(c)), h('span', { class: 'sure' }, percent(c.p))),
       h('div', { class: 'open' },
         h('div', { class: 'slips' }, slips(c)),
-        c.recovered && h('p', {}, `A credit of ${money(-c.recovered.cents)} on ${date(c.recovered.day)} (${where(c.recovered)}) ${planned ? 'cancelled the earlier payment, so paying again may be right.' : 'already covers this.'}`),
+        c.recovered && h('p', {}, `A credit of ${money(-c.recovered.cents, c.recovered.currency)} on ${date(c.recovered.day)} (${where(c.recovered)}) ${planned ? 'cancelled the earlier payment, so paying again may be right.' : 'already covers this.'}`),
         clueTable(c),
         h('div', { class: 'actions' },
           choice(planned ? 'Hold it' : 'Paid twice', a.dup === true, { dup: true }),
           choice(planned ? 'Safe to pay' : 'Not a duplicate', a.dup === false, { dup: false }),
           !planned && !c.recovered && choice('Money is back', a.back === true, { dup: true, back: true }),
-          !planned && h('button', { type: 'button', class: 'main', onclick: e => copyLetter(e, c) }, 'Copy refund email'))));
+          !planned && h('button', { type: 'button', class: 'main', onclick: e => copyLetter(e, [c]) }, 'Copy refund email'),
+          !planned && others.length > 1 && others.includes(c) && h('button', { type: 'button', onclick: e => copyLetter(e, others) }, `Copy one email for this vendor's ${others.length} double payments`))));
   }
 
   function group(title, note, cases, open) {
     if (!cases.length) return null;
     return h('section', { class: 'group' }, h('h3', {}, title), note && h('p', { class: 'fine' }, note),
       h('div', { class: 'cases' }, cases.map(c => (open.has(c.id) ? caseView(c)
-        : h('div', { class: 'case locked' }, h('span', { class: 'who' }, 'Vendor hidden'), h('span', { class: 'clue' }, cause(c)), h('span', { class: 'sum' }, money(c.excess)), h('span', { class: 'sure' }, percent(c.p)))))));
+        : h('div', { class: 'case locked' }, h('span', { class: 'who' }, 'Vendor hidden'), h('span', { class: 'clue' }, cause(c)), h('span', { class: 'sum' }, owedOn(c)), h('span', { class: 'sure' }, percent(c.p)))))));
   }
 
   function sortCases() {
@@ -273,6 +281,12 @@
     return out;
   }
   const total = cases => cases.reduce((n, c) => n + c.excess, 0);
+  // Dollars and euros are never added together.
+  const sums = cases => {
+    const by = new Map();
+    cases.forEach(c => { const k = c.payments[0].currency; by.set(k, (by.get(k) || 0) + c.excess); });
+    return new Intl.ListFormat('en').format([...by].sort((a, b) => b[1] - a[1]).map(([k, n]) => money(n, k)));
+  };
 
   const picker = (label, cls, options) => h('label', { class: 'button pick ' + cls }, label,
     h('input', { type: 'file', multiple: !options.planned, accept: '.csv,.tsv,.txt,.xlsx', onchange: e => openFiles([...e.target.files], options) }));
@@ -281,12 +295,12 @@
     const s = state.scan;
     if (checking()) {
       const n = state.payments.filter(p => p.planned).length, warn = s.alerts.length;
-      return [owed.length ? `Hold ${money(total(owed))} before it goes out.` : g.possible.length || warn ? 'Check these before you pay.' : 'This payment run looks clear.',
+      return [owed.length ? `Hold ${sums(owed)} before it goes out.` : g.possible.length || warn ? 'Check these before you pay.' : 'This payment run looks clear.',
         `${owed.length ? count(owed.length, 'bill') + (owed.length === 1 ? ' looks' : ' look') + ' already paid' : 'No bill looks clearly paid already'} among ${count(n, 'payment')} waiting to go out${warn ? `, and ${count(warn, 'other warning')}` : ''}. Compared with ${count(s.payments - n, 'past payment')}.`];
     }
     const checked = `${count(s.payments, 'payment')} to ${count(s.vendors, 'vendor')}`;
-    if (owed.length) return [`You may have paid ${money(total(owed))} twice.`, `${count(owed.length, 'likely double payment')} among ${checked}. Open one to see the payments and the reasons.`];
-    if (g.refunded.length) return [`You have ${money(total(g.refunded))} back.`, `Every double payment we found among ${checked} is settled.`];
+    if (owed.length) return [`You may have paid ${sums(owed)} twice.`, `${count(owed.length, 'likely double payment')} among ${checked}. Open one to see the payments and the reasons.`];
+    if (g.refunded.length) return [`You have ${sums(g.refunded)} back.`, `Every double payment we found among ${checked} is settled.`];
     if (g.possible.length) return [`Nothing certain, but ${count(g.possible.length, 'match', 'matches')} to check.`, `We checked ${checked}. These could be double payments or two real bills. Look at each one before you act.`];
     return ['No double payments found.', `We checked ${checked}. Scan again next month to keep it that way.`];
   }
@@ -298,7 +312,7 @@
       h('table', { class: 'causes' },
         h('thead', {}, h('tr', {}, ['Cause', 'Times', 'Overpaid', 'What stops it'].map(t => h('th', { scope: 'col' }, t)))),
         h('tbody', {}, [...by].sort((a, b) => total(b[1]) - total(a[1])).map(([k, list]) => h('tr', {},
-          h('th', { scope: 'row' }, P.CAUSES[k][0]), h('td', {}, list.length), h('td', { class: 'sum' }, money(total(list))), h('td', {}, P.CAUSES[k][1]))))));
+          h('th', { scope: 'row' }, P.CAUSES[k][0]), h('td', {}, list.length), h('td', { class: 'sum' }, sums(list)), h('td', {}, P.CAUSES[k][1]))))));
   }
 
   function filesView() {
@@ -335,23 +349,25 @@
     const files = state.sources.map(x => x.key).join();
     if (state.freeFor !== files) Object.assign(state, { freeFor: files, freeIds: [...owed, ...g.possible].slice(0, FREE).map(c => c.id) });
     const open = new Set(unlocked() ? s.cases.map(c => c.id) : state.freeIds);
+    state.claims = owed.filter(c => open.has(c.id)); // what a vendor can be asked to refund
     const hidden = s.cases.filter(c => !open.has(c.id)).length;
     const alertLimit = unlocked() ? 200 : FREE, hiddenAlerts = Math.max(0, s.alerts.length - alertLimit);
-    const skipped = state.sources.reduce((n, x) => n + x.read.skipped, 0);
+    const skipped = state.sources.reduce((n, x) => n + x.read.skipped, 0), cancelled = state.sources.reduce((n, x) => n + x.read.cancelled, 0);
     const noNumbers = state.sources.filter(x => x.map.invoice === undefined).map(x => x.name);
     const [title, lead] = headline(g, owed);
 
     const alerts = s.alerts.length > 0 && h('section', { class: 'group' }, h('h3', {}, check ? 'Warnings about this run' : 'Other payments to check'),
-      h('ul', { class: 'alerts' }, s.alerts.slice(0, alertLimit).map(a => h('li', {}, h('strong', {}, `${a.kind}: `), `${a.payment.vendor}, ${money(a.payment.cents)} on ${date(a.payment.day)} (${where(a.payment)}). ${a.why}`))),
+      h('ul', { class: 'alerts' }, s.alerts.slice(0, alertLimit).map(a => h('li', {}, h('strong', {}, `${a.kind}: `), `${a.payment.vendor}, ${money(a.payment.cents, a.payment.currency)} on ${date(a.payment.day)} (${where(a.payment)}). ${a.why}`))),
       hiddenAlerts > 0 && h('p', { class: 'fine' }, `A licence shows ${count(hiddenAlerts, 'more warning')}.`));
 
     $('results').replaceChildren(...[
       h('div', { class: 'verdict' },
         h('h2', { id: 'found', tabindex: -1 }, title),
         h('p', { class: 'lead' }, lead),
-        !check && owed.length > 0 && g.refunded.length > 0 && h('p', {}, `${money(total(g.refunded))} is already back.`),
+        !check && owed.length > 0 && g.refunded.length > 0 && h('p', {}, `${sums(g.refunded)} is already back.`),
         skipped > 0 && h('p', { class: 'fine' }, `${count(skipped, 'row')} could not be read as a payment (totals, blanks or missing dates) and ${skipped === 1 ? 'was' : 'were'} left out.`),
-        state.repeated > 0 && h('p', { class: 'fine' }, `${count(state.repeated, 'payment')} appeared in more than one file with the same date, so ${state.repeated === 1 ? 'it was' : 'they were'} counted once.`),
+        cancelled > 0 && h('p', { class: 'fine' }, `${count(cancelled, 'payment')} marked as cancelled, failed or reversed ${cancelled === 1 ? 'was' : 'were'} left out.`),
+        state.repeated > 0 && h('p', { class: 'fine' }, `${count(state.repeated, 'payment')} appeared in two exports that overlap, so ${state.repeated === 1 ? 'it was' : 'they were'} counted once.`),
         noNumbers.length > 0 && h('p', { class: 'message' }, `${noNumbers.join(' and ')} ${noNumbers.length === 1 ? 'has' : 'have'} no invoice numbers, so weaker matches are listed for you to check and not counted. Export again with the invoice number column for a much better answer.`),
         h('div', { class: 'actions' },
           unlocked() && s.cases.length > 0 && h('button', { type: 'button', class: 'main', onclick: download }, check ? 'Download hold list' : 'Download report'),
@@ -392,12 +408,12 @@
     const names = check
       ? { confirmed: 'Hold', likely: 'Hold, looks already paid', possible: 'Check, weak match', refunded: 'Refunded', returned: 'Earlier payment refunded', dismissed: 'Safe to pay' }
       : { confirmed: 'Confirmed', likely: 'Likely', possible: 'Weak match', refunded: 'Money back', returned: 'Already returned', dismissed: 'Not a duplicate' };
-    const rows = [['Status', 'Case', 'Likelihood %', check ? 'Hold' : 'Overpaid', 'Vendor', 'Invoice', 'Payment date', 'Amount', 'File', 'Row', 'Paid already', 'Cause', 'Main clue']];
+    const rows = [['Status', 'Case', 'Likelihood %', check ? 'Hold' : 'Overpaid', 'Vendor', 'Invoice', 'Payment date', 'Amount', 'Currency', 'File', 'Row', 'Paid already', 'Cause', 'Main clue']];
     let n = 0;
     for (const [k, list] of Object.entries(g)) list.forEach(c => { n++; c.payments.forEach((p, i) =>
-      rows.push([names[k], n, Math.round(c.p * 100), i ? '' : (c.excess / 100).toFixed(2), p.vendor, p.invoice, new Date(p.day * 864e5).toISOString().slice(0, 10), (p.cents / 100).toFixed(2), p.file, p.row, p.planned ? 'No' : 'Yes', cause(c), strongest(c)])); });
+      rows.push([names[k], n, Math.round(c.p * 100), i ? '' : (c.excess / 100).toFixed(2), p.vendor, p.invoice, new Date(p.day * 864e5).toISOString().slice(0, 10), (p.cents / 100).toFixed(2), p.currency, p.file, p.row, p.planned ? 'No' : 'Yes', cause(c), strongest(c)])); });
     state.scan.alerts.forEach(({ kind, payment: p, why }) =>
-      rows.push([kind, '', '', '', p.vendor, p.invoice, new Date(p.day * 864e5).toISOString().slice(0, 10), (p.cents / 100).toFixed(2), p.file, p.row, p.planned ? 'No' : 'Yes', '', why]));
+      rows.push([kind, '', '', '', p.vendor, p.invoice, new Date(p.day * 864e5).toISOString().slice(0, 10), (p.cents / 100).toFixed(2), p.currency, p.file, p.row, p.planned ? 'No' : 'Yes', '', why]));
     save(check ? 'paidtwice-hold-list.csv' : 'paidtwice-report.csv', '\uFEFF' + rows.map(r => r.map(cell).join(',')).join('\r\n'), 'text/csv');
   }
 

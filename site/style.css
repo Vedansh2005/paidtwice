@@ -69,13 +69,14 @@ main > section, #about > section { padding: clamp(2rem, 5vw, 4.5rem) clamp(1rem,
 @keyframes peel { from { transform: translate(-22%, -9rem); } }
 
 /* Results */
+.results, .verdict, .group, .cases, .open, .setup, .columns, .alerts { grid-template-columns: minmax(0, 1fr); }
 .results { display: grid; gap: 2.5rem; }
 .verdict { display: grid; gap: .9rem; }
 .verdict h2 { font-size: clamp(2.2rem, 5.4vw, 4rem); }
 .group { display: grid; gap: .9rem; }
 .cases { display: grid; gap: 1px; background: var(--rule); border-block: 1px solid var(--rule); }
 .case { background: var(--desk); }
-.case summary, .locked { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.3fr) 7rem 9.5rem; gap: 1rem; align-items: baseline; padding: .85rem .5rem; }
+.case summary, .locked { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.3fr) 11rem 9.5rem; gap: 1rem; align-items: baseline; padding: .85rem .5rem; }
 .case summary { cursor: pointer; list-style: none; }
 .case summary::-webkit-details-marker { display: none; }
 .case summary:hover { background: #d2ddec; }
@@ -140,8 +141,10 @@ dialog form { display: grid; gap: 1rem; }
   .how dl div { grid-template-columns: minmax(0, 1fr); }
   .clues .odds { display: none; }
   .causes thead { display: none; }
-  .causes tr { display: grid; grid-template-columns: 1fr auto auto; gap: 0 1rem; border-bottom: 1px solid var(--rule); padding: .6rem 0; }
+  .causes tr { display: grid; gap: 0 1rem; border-bottom: 1px solid var(--rule); padding: .6rem 0; }
+  .causes tr { grid-template-columns: minmax(0, 1fr) auto auto; }
   .causes th, .causes td { border: 0; padding: 0; }
+  .causes .sum { max-width: 10rem; }
   .causes td:last-child { grid-column: 1 / -1; }
   .causes td:nth-child(2)::before { content: "\d7"; }
   .price th, .price td { font-size: .95rem; padding-right: .5rem; }
